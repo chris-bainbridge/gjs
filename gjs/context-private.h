@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <functional>  // for hash
+#include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -95,6 +96,17 @@ class GjsContextPrivate : public JS::JobQueue {
     JobQueueStorage m_job_queue;
     Gjs::PromiseJobDispatcher m_dispatcher;
     Gjs::MainLoop m_main_loop;
+    // GMemoryMonitor emits "low-memory-warning" from an arbitrary thread,
+    // but the JS runtime may only be entered from the thread that owns it.
+    // The signal handler arms this source, attached to the thread-default
+    // main context captured when the context was constructed, and the GC
+    // runs when that context's owner dispatches it.
+    Gjs::AutoMainContext m_memory_monitor_context;
+    GSource* m_low_memory_gc_source;
+    std::mutex m_low_memory_gc_lock;
+    std::atomic_bool m_low_memory_gc_pending;
+    std::atomic_int m_low_memory_warning_level;
+    bool m_low_memory_gc_disposed;
     Gjs::AutoUnref<GMemoryMonitor> m_memory_monitor;
 
     std::unordered_set<std::pair<DestroyNotify, void*>, destroy_data_hash>
